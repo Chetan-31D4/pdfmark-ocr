@@ -1,0 +1,27 @@
+# Build artifacts
+build/
+dist/
+*.egg-info/
+src/*.egg-info/
+__pycache__/
+*.py[cod]
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Local test data / outputs
+*.pdf
+full_stitched_output.md
+out_rapid.md
+
+# Personal notes (not for the public repo)
+requirement.txt.txt
+
+# Claude Code session data
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db

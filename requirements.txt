@@ -1,0 +1,5 @@
+# Fully local PDF -> Markdown. No API calls.
+PyMuPDF                 # PDF parsing: native text + embedded image extraction
+pillow                  # image downscaling
+rapidocr_onnxruntime    # fast CPU OCR engine (default), uses onnxruntime
+easyocr                 # alternative OCR engine (--engine easyocr)

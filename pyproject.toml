@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pdfmark-ocr"
+version = "0.1.2"
+description = "Fast, fully-local PDF to Markdown converter with image OCR. No API calls, runs 100% offline. Supports Python 3.9-3.12."
+readme = "README.md"
+requires-python = ">=3.9,<3.13"
+license = "MIT"
+authors = [{ name = "Chetan Singhal" }]
+keywords = ["pdf", "markdown", "ocr", "convert", "rapidocr", "offline", "local"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Text Processing :: Markup :: Markdown",
+    "Topic :: Utilities",
+]
+
+# Default install is light: native PDF text + the fast ONNX OCR engine.
+dependencies = [
+    "PyMuPDF>=1.23",          # PDF parsing: native text + embedded image extraction
+    "pillow>=9.0",            # image downscaling
+    "rapidocr_onnxruntime>=1.3",  # fast CPU OCR engine (default), uses onnxruntime
+]
+
+[project.optional-dependencies]
+# Heavier alternative engine: pip install "pdfmark-ocr[easyocr]"
+easyocr = ["easyocr>=1.7", "torch>=2.0"]
+
+[project.urls]
+Homepage = "https://github.com/Chetan-31D4/pdfmark-ocr"
+Issues = "https://github.com/Chetan-31D4/pdfmark-ocr/issues"
+
+[project.scripts]
+pdf2md = "pdf2md_ocr.converter:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
