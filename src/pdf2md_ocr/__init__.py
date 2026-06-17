@@ -1,6 +1,21 @@
-"""pdfmark-ocr: fast, fully-local PDF -> Markdown with image OCR."""
+"""pdfmark-ocr: fast, fully-local PDF / image -> Markdown with image OCR."""
 
-from .converter import stitch_full_pdf, main
+from .converter import (
+    convert,
+    ConvertResult,
+    make_zip,
+    stitch_full_pdf,
+    main,
+    IMAGE_EXTS,
+)
 
-__version__ = "0.1.2"
-__all__ = ["stitch_full_pdf", "main", "__version__"]
+__version__ = "0.2.0"
+__all__ = [
+    "convert",
+    "ConvertResult",
+    "make_zip",
+    "stitch_full_pdf",
+    "main",
+    "IMAGE_EXTS",
+    "__version__",
+]

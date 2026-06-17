@@ -15,6 +15,12 @@ env/
 *.pdf
 full_stitched_output.md
 out_rapid.md
+# Generated conversion outputs (markdown + image zips)
+*_images.zip
+big*.md
+test*.md
+out_*.md
+small.png
 
 # Personal notes (not for the public repo)
 requirement.txt.txt

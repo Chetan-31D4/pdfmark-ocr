@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdfmark-ocr"
-version = "0.1.2"
-description = "Fast, fully-local PDF to Markdown converter with image OCR. No API calls, runs 100% offline. Supports Python 3.9-3.12."
+version = "0.2.0"
+description = "Fast, fully-local PDF & image (PNG/JPG/...) to Markdown converter with image OCR, plus a ZIP of parsed images. No API calls, runs 100% offline. Supports Python 3.9-3.12."
 readme = "README.md"
 requires-python = ">=3.9,<3.13"
 license = "MIT"
@@ -35,6 +35,8 @@ dependencies = [
 [project.optional-dependencies]
 # Heavier alternative engine: pip install "pdfmark-ocr[easyocr]"
 easyocr = ["easyocr>=1.7", "torch>=2.0"]
+# Web UI deps for the bundled Streamlit app: pip install "pdfmark-ocr[app]"
+app = ["streamlit>=1.30"]
 
 [project.urls]
 Homepage = "https://github.com/Chetan-31D4/pdfmark-ocr"
