@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pdfmark-ocr"
-version = "0.2.0"
+version = "0.3.0"
 description = "Fast, fully-local PDF & image (PNG/JPG/...) to Markdown converter with image OCR, plus a ZIP of parsed images. No API calls, runs 100% offline. Supports Python 3.9-3.12."
 readme = "README.md"
 requires-python = ">=3.9,<3.13"

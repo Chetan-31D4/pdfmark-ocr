@@ -24,6 +24,7 @@ small.png
 
 # Personal notes (not for the public repo)
 requirement.txt.txt
+*.log
 
 # Claude Code session data
 .claude/

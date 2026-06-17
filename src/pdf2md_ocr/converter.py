@@ -126,7 +126,13 @@ def _downscale_for_ocr(img_bytes, max_dim):
 _W = {}  # per-process state: engine, doc, config, cache
 
 
-def _init_worker(pdf_path, engine_name, threads, max_dim, min_image):
+# A page with fewer native-text characters than this is treated as
+# "text-poor" (vector-drawn or scanned) and OCR'd by rendering the whole page.
+PAGE_OCR_TEXT_THRESHOLD = 30
+
+
+def _init_worker(pdf_path, engine_name, threads, max_dim, min_image,
+                 render_dpi=200, page_ocr="auto"):
     # Limit BLAS/OMP threads BEFORE the engine builds its thread pools, so N
     # workers x threads doesn't oversubscribe the CPU.
     for var in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -136,6 +142,8 @@ def _init_worker(pdf_path, engine_name, threads, max_dim, min_image):
     _W["doc"] = fitz.open(pdf_path)
     _W["max_dim"] = max_dim
     _W["min_image"] = min_image
+    _W["render_dpi"] = render_dpi
+    _W["page_ocr"] = page_ocr        # "auto" | "always" | "never"
     _W["cache"] = {}            # md5(img_bytes) -> ocr text (skip duplicates)
 
 
@@ -158,6 +166,21 @@ def _ocr_image_bytes(img_bytes):
         body = ocr_text.replace("\n", "\n> ")
         return f"> **[Extracted from Image]**\n> {body}"
     return "> **[Image contained no readable text]**"
+
+
+def _ocr_page_render(page):
+    """Render a whole page to a bitmap and OCR it. For pages whose text is
+    vector-drawn or scanned (no extractable native text). Returns plain
+    markdown text (the page's content), not a blockquote."""
+    try:
+        pix = page.get_pixmap(dpi=_W["render_dpi"])
+        png = pix.tobytes("png")
+        text = "\n".join(
+            run_ocr(_W["engine"], _downscale_for_ocr(png, _W["max_dim"]), _W["max_dim"])
+        ).strip()
+    except Exception as e:
+        return f"> **[Error OCR'ing page]** ({e})"
+    return text if text else "> **[No readable text on page]**"
 
 
 def _page_images(page):
@@ -201,6 +224,7 @@ def _process_page(page_num):
     page = _W["doc"][page_num]
     images = []
     items = []   # (y_position, markdown_chunk)
+    native_chars = 0
 
     # Native text blocks, keyed by their vertical position.
     for block in page.get_text("dict")["blocks"]:
@@ -211,12 +235,28 @@ def _process_page(page_num):
             for span in line["spans"]:
                 text += span["text"] + " "
             text += "\n"
-        items.append((block["bbox"][1], text.strip()))
+        text = text.strip()
+        if text:
+            items.append((block["bbox"][1], text))
+            native_chars += len(text)
 
-    # All embedded images (version-robust), interleaved by position.
-    for y, ext, img_bytes in _page_images(page):
-        items.append((y, _ocr_image_bytes(img_bytes)))
+    # Decide whether the page's text needs full-page-render OCR (vector/scanned).
+    use_page_ocr = (_W["page_ocr"] == "always" or
+                    (_W["page_ocr"] == "auto" and native_chars < PAGE_OCR_TEXT_THRESHOLD))
+
+    # Embedded raster images always go into the ZIP (the document's real images).
+    page_imgs = list(_page_images(page))
+    for y, ext, img_bytes in page_imgs:
         images.append((ext, img_bytes))
+
+    if use_page_ocr:
+        # Text is vector-drawn or scanned: OCR the rendered page. (Embedded
+        # images are part of that render, so we don't OCR them separately.)
+        items.append((float("inf"), _ocr_page_render(page)))
+    else:
+        # Normal text path: native text + OCR of each embedded image in place.
+        for y, ext, img_bytes in page_imgs:
+            items.append((y, _ocr_image_bytes(img_bytes)))
 
     items.sort(key=lambda it: it[0])            # top-to-bottom reading order
     parts = [f"\n## Page {page_num + 1}\n"]
@@ -300,7 +340,8 @@ def _collect_images(results):
 # ============================================================================
 
 def _process_pdf(pdf_path, engine="rapidocr", workers=None,
-                 max_dim=1500, min_image=16, verbose=True):
+                 max_dim=1500, min_image=16, verbose=True,
+                 render_dpi=200, page_ocr="auto"):
     """Core PDF -> (markdown, images) conversion. Does not write any files."""
     import fitz
     total_start = time.perf_counter()
@@ -316,15 +357,16 @@ def _process_pdf(pdf_path, engine="rapidocr", workers=None,
     threads = max(1, cpu // workers)            # split cores across workers
 
     if verbose:
-        print(f"--- ENGINE: {engine} | pages: {total_pages} | "
-              f"workers: {workers} x {threads} threads ---")
+        print(f"--- ENGINE: {engine} | pages: {total_pages} | page_ocr: {page_ocr} "
+              f"| workers: {workers} x {threads} threads ---")
 
     header = f"# Full Extraction: {os.path.basename(pdf_path)}\n"
     results = []
+    init_args = (pdf_path, engine, threads, max_dim, min_image, render_dpi, page_ocr)
 
     if workers == 1:
         # Sequential: avoid process-spawn overhead for small PDFs.
-        _init_worker(pdf_path, engine, threads, max_dim, min_image)
+        _init_worker(*init_args)
         if verbose:
             print("[init] engine ready")
         try:
@@ -339,8 +381,7 @@ def _process_pdf(pdf_path, engine="rapidocr", workers=None,
             if doc_obj is not None:
                 doc_obj.close()
     else:
-        with Pool(workers, initializer=_init_worker,
-                  initargs=(pdf_path, engine, threads, max_dim, min_image)) as pool:
+        with Pool(workers, initializer=_init_worker, initargs=init_args) as pool:
             for pn, md, imgs in pool.imap_unordered(_process_page,
                                                     range(total_pages)):
                 results.append((pn, md, imgs))
@@ -362,7 +403,7 @@ def _process_pdf(pdf_path, engine="rapidocr", workers=None,
 
 def stitch_full_pdf(pdf_path, output_name="full_stitched_output.md",
                     engine="rapidocr", workers=None, max_dim=1500,
-                    min_image=16, zip_name=None):
+                    min_image=16, zip_name=None, render_dpi=200, page_ocr="auto"):
     """Convert a PDF and write the markdown (and optionally an image ZIP).
 
     Kept for backwards compatibility. Returns (markdown, images).
@@ -371,7 +412,8 @@ def stitch_full_pdf(pdf_path, output_name="full_stitched_output.md",
         print(f"Error: Cannot find '{pdf_path}'")
         return None, []
 
-    md, images = _process_pdf(pdf_path, engine, workers, max_dim, min_image)
+    md, images = _process_pdf(pdf_path, engine, workers, max_dim, min_image,
+                              render_dpi=render_dpi, page_ocr=page_ocr)
 
     with open(output_name, "w", encoding="utf-8") as f:
         f.write(md)
@@ -451,12 +493,17 @@ def _sniff_ext(data):
 
 
 def convert(source, filename=None, *, engine="rapidocr", workers=None,
-            max_dim=1500, min_image=16, verbose=False):
+            max_dim=1500, min_image=16, verbose=False,
+            render_dpi=200, page_ocr="auto"):
     """Convert a PDF or image into markdown + a ZIP of parsed images.
 
-    source   -- a path (str) OR raw bytes (e.g. a Streamlit upload).
-    filename -- original name; required to detect type when source is bytes
-                without a recognisable signature.
+    source    -- a path (str) OR raw bytes (e.g. a Streamlit upload).
+    filename  -- original name; required to detect type when source is bytes
+                 without a recognisable signature.
+    page_ocr  -- "auto" (default): render+OCR pages with no extractable native
+                 text (vector-drawn / scanned); "always": always render+OCR
+                 every page; "never": only use native text + embedded images.
+    render_dpi-- resolution for full-page render OCR.
 
     Returns a ConvertResult with .markdown, .images, .zip_bytes.
     """
@@ -475,7 +522,7 @@ def convert(source, filename=None, *, engine="rapidocr", workers=None,
                 tmp = tf.name
             try:
                 md, images = _process_pdf(tmp, engine, workers, max_dim,
-                                          min_image, verbose)
+                                          min_image, verbose, render_dpi, page_ocr)
             finally:
                 try:
                     os.unlink(tmp)
@@ -490,7 +537,7 @@ def convert(source, filename=None, *, engine="rapidocr", workers=None,
             md, images = _process_image_bytes(data, name, engine, max_dim, verbose)
         else:
             md, images = _process_pdf(source, engine, workers, max_dim,
-                                      min_image, verbose)
+                                      min_image, verbose, render_dpi, page_ocr)
 
     return ConvertResult(md, images, source_name=os.path.basename(name))
 
@@ -520,10 +567,16 @@ def main():
                    help="downscale images larger than this (px)")
     p.add_argument("--min-image", type=int, default=16,
                    help="skip embedded images smaller than this (px); use 0 to keep all")
+    p.add_argument("--page-ocr", choices=["auto", "always", "never"], default="auto",
+                   help="render+OCR whole pages for vector-drawn/scanned text "
+                        "(auto: only text-poor pages; default: auto)")
+    p.add_argument("--render-dpi", type=int, default=200,
+                   help="resolution for full-page render OCR (default: 200)")
     args = p.parse_args()
 
     result = convert(args.input, engine=args.engine, workers=args.workers,
-                     max_dim=args.max_dim, min_image=args.min_image, verbose=True)
+                     max_dim=args.max_dim, min_image=args.min_image, verbose=True,
+                     render_dpi=args.render_dpi, page_ocr=args.page_ocr)
 
     with open(args.output, "w", encoding="utf-8") as f:
         f.write(result.markdown)
